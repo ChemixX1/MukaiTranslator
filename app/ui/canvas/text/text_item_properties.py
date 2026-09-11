@@ -28,6 +28,7 @@ class TextItemProperties:
     position: tuple = (0, 0)  # (x, y)
     rotation: float = 0
     scale: float = 1.0
+    vertical_scale: float = 1.0
     transform_origin: Optional[tuple] = None  # (x, y)
     
     # Layout properties
@@ -106,6 +107,7 @@ class TextItemProperties:
         props.position = data.get('position', (0, 0))
         props.rotation = data.get('rotation', 0)
         props.scale = data.get('scale', 1.0)
+        props.vertical_scale = data.get('vertical_scale', 1.0)
         props.transform_origin = data.get('transform_origin')
         
         # Layout
@@ -153,6 +155,7 @@ class TextItemProperties:
         props.position = (item.pos().x(), item.pos().y())
         props.rotation = item.rotation()
         props.scale = item.scale()
+        props.vertical_scale = getattr(item, 'vertical_scale', 1.0)
         if hasattr(item, 'transformOriginPoint'):
             origin = item.transformOriginPoint()
             props.transform_origin = (origin.x(), origin.y())
@@ -194,6 +197,7 @@ class TextItemProperties:
             'position': self.position,
             'rotation': self.rotation,
             'scale': self.scale,
+            'vertical_scale': self.vertical_scale,
             'transform_origin': self.transform_origin,
             'width': self.width,
             'height': self.height,

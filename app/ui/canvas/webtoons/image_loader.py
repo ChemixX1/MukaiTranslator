@@ -6,6 +6,7 @@ from PySide6.QtCore import QTimer, QRectF, Qt
 from PySide6.QtGui import QPixmap, QColor, QPen, QBrush, QImage, QPainter
 import imkit as imk
 from app.path_materialization import ensure_path_materialized
+from ..page_pixmap_item import PagePixmapItem
 
 
 class LazyImageLoader:
@@ -159,7 +160,7 @@ class LazyImageLoader:
                 pixmap = QPixmap.fromImage(qimage)
                 
                 # Create graphics item
-                item = QGraphicsPixmapItem(pixmap)
+                item = PagePixmapItem(pixmap)
                 item.setShapeMode(QGraphicsPixmapItem.BoundingRectShape)
                 
                 # Position the item

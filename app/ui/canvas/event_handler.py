@@ -45,6 +45,8 @@ class EventHandler:
             return
 
         clicked_item = self._resolve_top_level_item(self.viewer.itemAt(event.pos()))
+        if event.button() == Qt.LeftButton:
+            self.viewer.setFocus(Qt.FocusReason.MouseFocusReason)
         ctrl_pressed = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
 
         if self.viewer.style_paint_active:
@@ -596,9 +598,11 @@ class EventHandler:
                 self.dragged_item = None
 
             if isinstance(sel_item, TextBlockItem) and sel_item.old_state:
+                old_state = sel_item.old_state
+                sel_item.old_state = None
                 new_state = TextBlockState.from_item(sel_item)
-                if new_state != sel_item.old_state:
-                    sel_item.change_undo.emit(sel_item.old_state, new_state)
+                if new_state != old_state:
+                    sel_item.change_undo.emit(old_state, new_state)
             elif isinstance(sel_item, MoveableRectItem) and sel_item.old_state:
                 new_state = RectState.from_item(sel_item)
                 if new_state != sel_item.old_state:

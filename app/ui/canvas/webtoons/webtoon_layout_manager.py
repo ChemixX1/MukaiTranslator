@@ -114,6 +114,7 @@ class WebtoonLayoutManager:
             self.total_height += height_diff
             self._rebuild_page_bottoms(start_idx=page_idx)
             self._scene.setSceneRect(0, 0, self.webtoon_width, self.total_height)
+            self.viewer.setSceneRect(self._scene.sceneRect())
             
             return height_diff
         

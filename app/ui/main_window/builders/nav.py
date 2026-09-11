@@ -217,9 +217,14 @@ class NavRailMixin:
         nav_rail_layout.setContentsMargins(0, 0, 0, 0)
         for index in range(nav_rail_layout.count()):
             widget = nav_rail_layout.itemAt(index).widget()
+            if widget is not None:
+                nav_rail_layout.setAlignment(widget, QtCore.Qt.AlignmentFlag.AlignHCenter)
             if isinstance(widget, MToolButton):
                 widget.setProperty("neutralCheckVisual", True)
                 widget._polish_icon()
+
+        for button in nav_buttons:
+            nav_tool_group.layout().setAlignment(button, QtCore.Qt.AlignmentFlag.AlignHCenter)
 
         return nav_rail_layout
 

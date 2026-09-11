@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 CREDENTIAL_FIELDS = {
     "Custom": ("api_key", "api_url", "model"),
+    # Gemini carries the model chosen in Advanced so it persists and so a
+    # change invalidates the cached translation engine.
+    "Google Gemini": ("api_key", "model"),
     "Microsoft Azure": ("api_key_ocr", "endpoint", "api_key_translator", "region_translator"),
     "Yandex": ("api_key", "folder_id"),
 }
@@ -177,9 +180,25 @@ class SettingsPage(QtWidgets.QWidget):
 
         for widget_key in candidate_keys:
             widget = self.ui.credential_widgets.get(widget_key)
-            if widget is not None:
-                return widget.text().strip()
+            if widget is None:
+                continue
+            if isinstance(widget, QtWidgets.QComboBox):
+                return widget.currentText().strip()
+            return widget.text().strip()
         return ""
+
+    def _apply_credential_value(self, widget, value: str) -> None:
+        """Write a stored credential back into its widget.
+
+        Most fields are line edits, but the Gemini model field is a combo box:
+        a stored model that is no longer offered keeps the combo on whatever
+        default it was built with instead of blanking the selection.
+        """
+        if isinstance(widget, QtWidgets.QComboBox):
+            if value and widget.findText(value) != -1:
+                widget.setCurrentText(value)
+            return
+        widget.setText(value)
 
     def _credential_env_value(self, normalized: str, field: str) -> str:
         return first_env_value(*CREDENTIAL_ENV_KEYS.get(normalized, {}).get(field, ()))
@@ -441,7 +460,9 @@ class SettingsPage(QtWidgets.QWidget):
             for field in self._credential_fields_for(translated_service):
                 w = self.ui.credential_widgets.get(f"{translated_service}_{field}")
                 if w is not None:
-                    w.setText(settings.value(f"{translated_service}_{field}", ''))
+                    self._apply_credential_value(
+                        w, settings.value(f"{translated_service}_{field}", '')
+                    )
         settings.endGroup()
 
         # Initialize current language tracker after loading

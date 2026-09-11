@@ -17,6 +17,8 @@ from .drawing_manager import DrawingManager
 from .webtoons.webtoon_manager import LazyWebtoonManager
 from .interaction_manager import InteractionManager
 from .event_handler import EventHandler
+from .page_pixmap_item import PagePixmapItem
+from .text_nudge import TextNudgeController
 
 
 class ImageViewer(QGraphicsView):
@@ -42,7 +44,7 @@ class ImageViewer(QGraphicsView):
         # Core Setup
         self._scene = QGraphicsScene(self)
         self.setScene(self._scene)
-        self.photo = QGraphicsPixmapItem()
+        self.photo = PagePixmapItem()
         self.photo.setShapeMode(QGraphicsPixmapItem.BoundingRectShape)
         self._scene.addItem(self.photo)
 
@@ -51,6 +53,10 @@ class ImageViewer(QGraphicsView):
         self.webtoon_manager = LazyWebtoonManager(self)
         self.interaction_manager = InteractionManager(self)
         self.event_handler = EventHandler(self)
+        self.text_nudge = TextNudgeController(self)
+        # Paint the visible canvas together so moving overlays cannot leave
+        # stale fragments of a selected or duplicated text item behind.
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
 
         # Viewer Properties
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
@@ -253,6 +259,7 @@ class ImageViewer(QGraphicsView):
 
     # Event Handler Methods (Delegated to EventHandler)
     def mousePressEvent(self, event):
+        self.text_nudge.finish()
         self.event_handler.handle_mouse_press(event)
 
     def mouseMoveEvent(self, event):
@@ -265,6 +272,9 @@ class ImageViewer(QGraphicsView):
         self.event_handler.handle_wheel(event)
 
     def keyPressEvent(self, event):
+        if self.text_nudge.press(event):
+            event.accept()
+            return
         editing_text = any(
             item.editing_mode for item in self.get_selected_text_items()
         )
@@ -284,6 +294,16 @@ class ImageViewer(QGraphicsView):
                 event.accept()
                 return
         super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event):
+        if self.text_nudge.release(event):
+            event.accept()
+            return
+        super().keyReleaseEvent(event)
+
+    def focusOutEvent(self, event):
+        self.text_nudge.finish()
+        super().focusOutEvent(event)
 
     def copy_selected_text_boxes(self) -> bool:
         """Copy complete text-box state without entering character editing."""
@@ -452,6 +472,7 @@ class ImageViewer(QGraphicsView):
         self.setPhoto(pixmap, fit=fit)
 
     def clear_scene(self):
+        self.text_nudge.finish()
         self.cancel_watermark_cleanup_selection(notify=False)
         self.webtoon_manager.clear()
         self._scene.clear()
@@ -460,7 +481,7 @@ class ImageViewer(QGraphicsView):
         self._reset_watermark_tracking()
         self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
         self.selected_rect = None
-        self.photo = QGraphicsPixmapItem()
+        self.photo = PagePixmapItem()
         self.photo.setShapeMode(QGraphicsPixmapItem.BoundingRectShape)
         self._scene.addItem(self.photo)
 
@@ -541,6 +562,8 @@ class ImageViewer(QGraphicsView):
         if pixmap and not pixmap.isNull():
             self.empty = False
             self.photo.setPixmap(pixmap)
+            self._scene.setSceneRect(self.photo.sceneBoundingRect())
+            self.setSceneRect(self.photo.sceneBoundingRect())
             if fit:
                 self.fitInView()
         else:
@@ -617,6 +640,7 @@ class ImageViewer(QGraphicsView):
         item.setPos(QPointF(*properties.position))
         item.setRotation(properties.rotation)
         item.setScale(properties.scale)
+        item.set_vertical_scale(properties.vertical_scale)
 
         item.set_vertical(bool(properties.vertical))
         item.set_letter_spacing(properties.letter_spacing)

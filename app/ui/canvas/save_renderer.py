@@ -73,6 +73,7 @@ class ImageSaveRenderer:
             text_item.setPos(QtCore.QPointF(*text_props.position))
             text_item.setRotation(text_props.rotation)
             text_item.setScale(text_props.scale)
+            text_item.set_vertical_scale(text_props.vertical_scale)
             text_item.set_vertical(bool(text_props.vertical))
             text_item.set_letter_spacing(text_props.letter_spacing)
             text_item.set_line_spacing(text_props.line_spacing)

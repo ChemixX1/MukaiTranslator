@@ -40,6 +40,11 @@ class TextBlockState:
     rect: tuple  
     rotation: float
     transform_origin: QPointF
+    vertical_scale: float = 1.0
+    font_size: float = 20.0
+    text_width: float = -1.0
+    fixed_wrap_width: float | None = None
+    scale: float = 1.0
 
     @classmethod
     def from_item(cls, item: QGraphicsTextItem):
@@ -55,7 +60,12 @@ class TextBlockState:
         return cls(
             rect=rect,
             rotation=item.rotation(),
-            transform_origin=item.transformOriginPoint()
+            transform_origin=item.transformOriginPoint(),
+            vertical_scale=getattr(item, 'vertical_scale', 1.0),
+            font_size=item.font_size,
+            text_width=item.textWidth(),
+            fixed_wrap_width=getattr(item, '_fixed_wrap_width', None),
+            scale=item.scale(),
         )
     
 class OutlineType(Enum):
@@ -127,6 +137,7 @@ class TextBlockItem(QGraphicsTextItem):
 
         self.layout = None
         self.vertical = False
+        self.vertical_scale = 1.0
 
         # When set, the box keeps this wrap width instead of shrinking to fit the
         # text, so auto-generated content re-flows when the box is resized.
@@ -159,7 +170,10 @@ class TextBlockItem(QGraphicsTextItem):
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self.document().contentsChanged.connect(self._on_text_changed)
         self.setTransformOriginPoint(self.boundingRect().center())
-        self.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
+        # Effects have their own bounded image cache. A device-coordinate
+        # cache for the whole box becomes huge at high zoom and leaves stale
+        # selection fragments during transforms.
+        self.setCacheMode(QGraphicsItem.CacheMode.NoCache)
         self.setZValue(1)
 
         # Set the initial text direction
@@ -793,6 +807,8 @@ class TextBlockItem(QGraphicsTextItem):
                 )
             )
         if self.isSelected():
+            # Edge controls straddle the frame, including the top handle.
+            painted_rect = painted_rect.united(rect.adjusted(-100, -100, 100, 100))
             # Reserve enough local paint area for a fixed-size rotation
             # control at the smallest normal editor zoom. This area only
             # exists while selected and is never serialised or exported.
@@ -1227,12 +1243,13 @@ class TextBlockItem(QGraphicsTextItem):
             math.hypot(transform.m11(), transform.m12()),
             math.hypot(transform.m21(), transform.m22()),
         )
-        corner_radius = 4.0 / view_scale
-        side_half_width = 2.2 / view_scale
-        side_half_height = 7.0 / view_scale
+        x_scale = max(0.001, math.hypot(transform.m11(), transform.m12()))
+        y_scale = max(0.001, math.hypot(transform.m21(), transform.m22()))
+        side_half_width = 2.2 / x_scale
+        side_half_height = 7.0 / y_scale
         # The fully black theme intentionally uses a black text-box frame.
         # Keep the blue and light themes on their existing cyan/pink accents;
-        # only the selection frame and its six handles are decoupled here.
+        # only the selection frame and its handles are decoupled here.
         selection_colour = QColor(
             "#000000"
             if dayu_theme.background_color.lower() == "#000000"
@@ -1255,7 +1272,7 @@ class TextBlockItem(QGraphicsTextItem):
             rect.bottomLeft(),
             rect.bottomRight(),
         ):
-            painter.drawEllipse(point, corner_radius, corner_radius)
+            painter.drawEllipse(point, 4.0 / x_scale, 4.0 / y_scale)
 
         for center in (
             QPointF(rect.left(), rect.center().y()),
@@ -1271,6 +1288,16 @@ class TextBlockItem(QGraphicsTextItem):
                 handle_rect,
                 side_half_width,
                 side_half_width,
+            )
+
+        for center in (
+            QPointF(rect.center().x(), rect.top()),
+            QPointF(rect.center().x(), rect.bottom()),
+        ):
+            painter.drawRoundedRect(
+                QRectF(center.x() - 7.0 / x_scale, center.y() - 2.2 / y_scale,
+                       14.0 / x_scale, 4.4 / y_scale),
+                side_half_width, side_half_width,
             )
 
         # Canva-like rotation control: it lives below (not on) the lower edge
@@ -1565,7 +1592,7 @@ class TextBlockItem(QGraphicsTextItem):
         self._drag_selecting = False
         self._drag_select_anchor = None
         self._invalidate_layer_effect_cache()
-        self.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
+        self.setCacheMode(QGraphicsItem.CacheMode.NoCache)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         self.setFlag(QGraphicsTextItem.GraphicsItemFlag.ItemIsMovable, True)
         self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
@@ -1626,7 +1653,81 @@ class TextBlockItem(QGraphicsTextItem):
     def init_resize(self, scene_pos: QPointF):
         self.resizing = True
         self.resize_start = scene_pos
+        self._resize_initial_rect = self.interaction_rect()
+        self._resize_initial_inverse = self.sceneTransform().inverted()[0]
+        self._resize_initial_scale = self.scale()
+        self._resize_initial_vertical_scale = self.vertical_scale
         self._schedule_word_gradient_refresh()
+
+    def set_vertical_scale(self, value: float):
+        value = float(value)
+        self.vertical_scale = max(0.05, min(20.0, value)) if math.isfinite(value) else 1.0
+        self._update_stretch_transform()
+
+    def _update_stretch_transform(self):
+        # Qt applies its rotation before the base transform. Conjugate the
+        # stretch so it follows the letters' local vertical axis when rotated.
+        origin = self.transformOriginPoint()
+        transform = QtGui.QTransform()
+        transform.translate(origin.x(), origin.y())
+        transform.rotate(self.rotation())
+        transform.scale(1.0, getattr(self, 'vertical_scale', 1.0))
+        transform.rotate(-self.rotation())
+        transform.translate(-origin.x(), -origin.y())
+        self.setTransform(transform)
+
+    def setRotation(self, angle):
+        super().setRotation(angle)
+        self._update_stretch_transform()
+
+    def setTransformOriginPoint(self, *args):
+        super().setTransformOriginPoint(*args)
+        self._update_stretch_transform()
+
+    def _resize_vertical(self, scene_pos):
+        rect = self._resize_initial_rect
+        if rect.height() <= 0:
+            return
+        inverse = self._resize_initial_inverse
+        delta = inverse.map(scene_pos) - inverse.map(self.resize_start)
+        top = self.resize_handle == 'top'
+        height = max(1.0, rect.height() + (-delta.y() if top else delta.y()))
+        anchor = QPointF(rect.center().x(), rect.bottom() if top else rect.top())
+        fixed_point = self.mapToParent(anchor)
+        old_pos = self.pos()
+        old_scale = self.vertical_scale
+        self.set_vertical_scale(self._resize_initial_vertical_scale * height / rect.height())
+        self.setPos(self.pos() + fixed_point - self.mapToParent(anchor))
+        scene = self.scene()
+        if scene and not scene.sceneRect().contains(self.mapRectToScene(rect)):
+            self.set_vertical_scale(old_scale)
+            self.setPos(old_pos)
+            return
+
+    def _resize_corner(self, scene_pos):
+        rect = self._resize_initial_rect
+        anchors = {
+            'top_left': rect.bottomRight(), 'top_right': rect.bottomLeft(),
+            'bottom_left': rect.topRight(), 'bottom_right': rect.topLeft(),
+        }
+        anchor = anchors[self.resize_handle]
+        start = self._resize_initial_inverse.map(self.resize_start)
+        diagonal = start - anchor
+        length_squared = diagonal.x() ** 2 + diagonal.y() ** 2
+        if length_squared <= 0:
+            return
+        target = self._resize_initial_inverse.map(scene_pos) - anchor
+        factor = (target.x() * diagonal.x() + target.y() * diagonal.y()) / length_squared
+        new_scale = max(0.05, min(100.0, self._resize_initial_scale * factor))
+        fixed_point = self.mapToParent(anchor)
+        old_pos, old_scale = self.pos(), self.scale()
+        # Keep line breaks, rich text and effect caches intact while dragging.
+        self.setScale(new_scale)
+        self.setPos(self.pos() + fixed_point - self.mapToParent(anchor))
+        scene = self.scene()
+        if scene and not scene.sceneRect().contains(self.mapRectToScene(rect)):
+            self.setScale(old_scale)
+            self.setPos(old_pos)
 
     def init_rotation(self, scene_pos):
         self.rotating = True
@@ -1687,18 +1788,19 @@ class TextBlockItem(QGraphicsTextItem):
         self.last_rotation_angle = current_angle
 
     def resize_item(self, scene_pos: QPointF):
-        if not self.resize_start:
+        if self.resize_start is None:
             return
 
-        # Calculate delta from start position in scene coordinates
-        scene_start = self.resize_start
-        scene_delta = scene_pos - scene_start
+        if self.resize_handle in ('top', 'bottom'):
+            self._resize_vertical(scene_pos)
+            return
+        if self.resize_handle in ('top_left', 'top_right', 'bottom_left', 'bottom_right'):
+            self._resize_corner(scene_pos)
+            return
 
-        # Counter-rotate the delta to align it with the item's unrotated coordinate system
-        angle_rad = math.radians(-self.rotation())
-        rotated_delta_x = scene_delta.x() * math.cos(angle_rad) - scene_delta.y() * math.sin(angle_rad)
-        rotated_delta_y = scene_delta.x() * math.sin(angle_rad) + scene_delta.y() * math.cos(angle_rad)
-        rotated_delta = QPointF(rotated_delta_x, rotated_delta_y)
+        # Map the pointer delta through rotation and both scales.
+        scene_start = self.resize_start
+        rotated_delta = self.mapFromScene(scene_pos) - self.mapFromScene(scene_start)
 
         # Get the current rect and create a new one to modify
         rect = self.interaction_rect()
@@ -1757,17 +1859,6 @@ class TextBlockItem(QGraphicsTextItem):
             # (e.g. while editing) don't snap back to the old wrap width.
             if getattr(self, "_fixed_wrap_width", None) is not None:
                 self._fixed_wrap_width = new_rect.width()
-            if original_height > 0:
-                height_ratio = new_rect.height() / original_height
-                if height_ratio > 0:
-                    new_font_size = self.font_size * height_ratio
-                    # Ensure minimum font size of 1pt.
-                    if new_font_size >= 1:
-                        self.font_size = new_font_size
-                        self.set_font_size(new_font_size)
-                    else:
-                        # If font would become invalid, stop the resize.
-                        return
 
         self.resize_start = scene_pos
 
@@ -1890,6 +1981,7 @@ class TextBlockItem(QGraphicsTextItem):
         new_instance.setPos(self.pos())
         new_instance.setRotation(self.rotation())
         new_instance.setScale(self.scale())
+        new_instance.set_vertical_scale(self.vertical_scale)
         new_instance.__dict__.update(copy.copy(self.__dict__))
         return new_instance
 

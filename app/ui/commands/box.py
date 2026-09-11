@@ -1,11 +1,12 @@
 import copy
+import weakref
 import numpy as np
 from PySide6.QtGui import QUndoCommand
 from PySide6.QtCore import QRectF, QPointF
 
 from .base import RectCommandBase
 from ..canvas.rectangle import MoveableRectItem
-from ..canvas.text_item import TextBlockItem
+from ..canvas.text_item import TextBlockItem, TextBlockState
 from pipeline.webtoon_utils import get_first_visible_block
 
 
@@ -51,6 +52,37 @@ class BoxesChangeCommand(QUndoCommand, RectCommandBase):
         self.new_xyxy = [int(c) for c in new_state.rect]
         self.new_angle = new_state.rotation
         self.new_tr_origin = (new_state.transform_origin.x(), new_state.transform_origin.y())
+        self._text_item_ref = None
+        if isinstance(old_state, TextBlockState):
+            self._old_text_state = old_state
+            self._new_text_state = new_state
+            item = next((item for item in self.scene.items()
+                         if isinstance(item, TextBlockItem)
+                         and item.pos() == QPointF(*new_state.rect[:2])
+                         and item.rotation() == new_state.rotation), None)
+            if item is not None:
+                self._text_item_ref = weakref.ref(item)
+
+    def _restore_text_state(self, state):
+        item = self._text_item_ref() if self._text_item_ref else None
+        if item is None:
+            return
+        try:
+            if item.scene() is not self.scene:
+                return
+        except RuntimeError:
+            return
+        if item.font_size != state.font_size:
+            item.set_font_size(state.font_size)
+        if item.textWidth() != state.text_width:
+            item.setTextWidth(state.text_width)
+        item._fixed_wrap_width = state.fixed_wrap_width
+        item.set_vertical_scale(state.vertical_scale)
+        item.setScale(state.scale)
+        item.setTransformOriginPoint(state.transform_origin)
+        item.setRotation(state.rotation)
+        item.setPos(*state.rect[:2])
+        item.update()
 
     def redo(self):
         for blk in self.blk_list:
@@ -65,6 +97,9 @@ class BoxesChangeCommand(QUndoCommand, RectCommandBase):
                                                 self.new_xyxy, self.new_angle, self.new_tr_origin)
                 self.scene.update()
 
+        if self._text_item_ref:
+            self._restore_text_state(self._new_text_state)
+
     def undo(self):
         for blk in self.blk_list:
             if (np.array_equal(blk.xyxy, self.new_xyxy) and
@@ -77,6 +112,9 @@ class BoxesChangeCommand(QUndoCommand, RectCommandBase):
                 self.find_and_update_item(self.scene, self.new_xyxy, self.new_angle, 
                                         self.old_xyxy, self.old_angle, self.old_tr_origin)
                 self.scene.update()
+
+        if self._text_item_ref:
+            self._restore_text_state(self._old_text_state)
 
     @staticmethod
     def find_and_update_item(scene, old_xyxy, old_angle, new_xyxy, new_angle, new_tr_origin):

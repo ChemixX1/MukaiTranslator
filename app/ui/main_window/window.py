@@ -177,6 +177,7 @@ class ComicTranslateUI(
         self.nav_rail_widget = QtWidgets.QWidget(main_widget)
         self.nav_rail_widget.setObjectName("navRail")
         self.nav_rail_widget.setLayout(nav_rail_layout)
+        self.nav_rail_widget.setFixedWidth(48)
         self.main_layout.addWidget(self.nav_rail_widget)
         self.nav_rail_divider = QtWidgets.QFrame(main_widget)
         self.nav_rail_divider.setObjectName("navRailDivider")
@@ -196,7 +197,7 @@ class ComicTranslateUI(
         self._center_stack.setCurrentWidget(self.startup_home)
         self._set_document_tools_visible(False)
 
-        self.main_layout.addWidget(self._center_stack)
+        self.main_layout.addWidget(self._center_stack, 1)
 
     def _set_document_tools_visible(self, visible: bool) -> None:
         tools = [

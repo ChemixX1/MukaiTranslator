@@ -167,10 +167,10 @@ class InteractionManager:
         rect: QRectF,
         hit_size: float | None = None,
     ) -> str | None:
-        """Resolve the four corner dots and the two centred width handles."""
+        """Resolve corner dots and centred width/height handles."""
         hit_size = (
             max(16.0, float(self.resize_margin_max))
-            if hit_size is None else max(4.0, float(hit_size))
+            if hit_size is None else max(0.001, float(hit_size))
         )
         half = hit_size / 2.0
         side_height = hit_size * 1.8
@@ -186,6 +186,10 @@ class InteractionManager:
 
         center_y = rect.center().y()
         sides = {
+            'top': QRectF(rect.center().x() - side_height / 2.0,
+                          rect.top() - half, side_height, hit_size),
+            'bottom': QRectF(rect.center().x() - side_height / 2.0,
+                             rect.bottom() - half, side_height, hit_size),
             'left': QRectF(
                 rect.left() - half,
                 center_y - side_height / 2.0,

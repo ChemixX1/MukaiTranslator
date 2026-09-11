@@ -7,6 +7,7 @@ import janome.tokenizer
 import numpy as np
 from pythainlp.tokenize import word_tokenize
 from .textblock import TextBlock
+from .gemini_models import GEMINI_MODEL_MAP
 import imkit as imk
 
 logger = logging.getLogger(__name__)
@@ -19,12 +20,13 @@ MODEL_MAP = {
     "GPT-4.1-mini": "gpt-4.1-mini",
     "Claude-4.6-Sonnet": "claude-sonnet-4-6",
     "Claude-4.5-Haiku": "claude-haiku-4-5-20251001",
-    "Gemini-2.0-Flash": "gemini-2.0-flash",
-    "Gemini-3.0-Flash": "gemini-3-flash-preview",
-    "Gemini-2.5-Pro": "gemini-2.5-pro",
     "Grok-3": "grok-3",
     "Grok-3-Mini": "grok-3-mini",
 }
+
+# Every Gemini model the Advanced page can select has to resolve here too,
+# otherwise picking one would send an empty model id to the REST endpoint.
+MODEL_MAP.update(GEMINI_MODEL_MAP)
 
 def encode_image_array(img_array: np.ndarray):
     img_bytes = imk.encode_image(img_array, ".png")

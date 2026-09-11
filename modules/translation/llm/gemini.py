@@ -4,6 +4,12 @@ import requests
 
 from .base import BaseLLMTranslation
 from ...utils.translator_utils import MODEL_MAP
+from ...utils.gemini_models import (
+    DEFAULT_GEMINI_MODEL,
+    GEMINI_MODEL_MAP,
+    api_name_for,
+    thinking_config,
+)
 
 
 class GeminiTranslation(BaseLLMTranslation):
@@ -30,9 +36,18 @@ class GeminiTranslation(BaseLLMTranslation):
         self.model_name = model_name
         credentials = settings.get_credentials(settings.ui.tr('Google Gemini'))
         self.api_key = credentials.get('api_key', '')
-        
-        # Map friendly model name to API model name
-        self.model_api_name = MODEL_MAP.get(self.model_name)
+
+        # Advanced settings can pin a specific Gemini version for quality
+        # comparisons; an empty or unknown value keeps the shipped default.
+        selected = (credentials.get('model') or '').strip()
+        if selected in GEMINI_MODEL_MAP:
+            self.model_name = selected
+            self.model_api_name = api_name_for(selected)
+        else:
+            # Map friendly model name to API model name
+            self.model_api_name = MODEL_MAP.get(self.model_name) or api_name_for(
+                DEFAULT_GEMINI_MODEL
+            )
     
     def _perform_translation(self, user_prompt: str, system_prompt: str, image: np.ndarray) -> str:
         """
@@ -49,19 +64,16 @@ class GeminiTranslation(BaseLLMTranslation):
         # Create API endpoint URL
         url = f"{self.api_base_url}/{self.model_api_name}:generateContent?key={self.api_key}"
         
-        # Setup generation config
-        if self.model_name in ["Gemini-3.0-Flash"]:
-            thinking_level = "minimal"
-        else:
-            thinking_level = "low"
-
+        # Setup generation config. The thinking block differs per model
+        # family and older families reject it entirely, so it is only added
+        # when the selected model actually accepts one.
         generation_config = {
             "temperature": self.temperature,
             "maxOutputTokens": self.max_tokens,
-            "thinkingConfig": {
-                "thinkingLevel": thinking_level
-            },
         }
+        thinking = thinking_config(self.model_api_name)
+        if thinking:
+            generation_config["thinkingConfig"] = thinking
         
         # Setup safety settings
         safety_settings = [
@@ -113,6 +125,17 @@ class GeminiTranslation(BaseLLMTranslation):
             json=payload,
             timeout=self.timeout
         )
+
+        # A model that rejects the thinking block still translates fine
+        # without it, so retry once rather than failing the whole batch.
+        if response.status_code == 400 and "thinking" in response.text.lower():
+            payload["generationConfig"].pop("thinkingConfig", None)
+            response = requests.post(
+                url,
+                headers=headers,
+                json=payload,
+                timeout=self.timeout
+            )
         
         # Handle response
         if response.status_code != 200:

@@ -228,6 +228,7 @@ class RectCommandBase:
                     is_close(item.pos().y(), properties.position[1]) and
                     is_close(item.rotation(), properties.rotation) and
                     is_close(item.scale(), properties.scale) and
+                    is_close(item.vertical_scale, properties.vertical_scale) and
                     is_close(item.transformOriginPoint().x(), properties.transform_origin[0]) and
                     is_close(item.transformOriginPoint().y(), properties.transform_origin[1]) and
                     is_close(item_text_width, properties.width)):

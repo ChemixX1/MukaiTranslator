@@ -1,15 +1,20 @@
 from PySide6 import QtWidgets, QtCore
+
+from modules.utils.gemini_models import DEFAULT_GEMINI_MODEL, GEMINI_LABELS
 from ..dayu_widgets.label import MLabel
 from ..dayu_widgets.line_edit import MLineEdit
 from ..dayu_widgets.check_box import MCheckBox
-from .utils import set_label_width
+from ..dayu_widgets.combo_box import MComboBox
+from .utils import set_combo_box_width, set_label_width
+
 
 class CredentialsPage(QtWidgets.QWidget):
     def __init__(self, services: list[str], value_mappings: dict[str, str], parent=None):
         super().__init__(parent)
         self.services = services
         self.value_mappings = value_mappings
-        self.credential_widgets: dict[str, MLineEdit] = {}
+        self.credential_widgets: dict[str, QtWidgets.QWidget] = {}
+        self.gemini_model_combo: MComboBox | None = None
 
         # main layout (no internal scroll here — outer settings scroll handles it)
         main_layout = QtWidgets.QVBoxLayout(self)
@@ -155,6 +160,31 @@ class CredentialsPage(QtWidgets.QWidget):
                 service_layout.addWidget(folder_id_input)
                 self.credential_widgets[f"{normalized}_folder_id"] = folder_id_input
 
+            elif normalized == "Google Gemini":
+                # Gemini is the only provider with a free tier left, so its key
+                # sits next to a picker for the model the translator will use.
+                api_key_input = MLineEdit()
+                api_key_input.setEchoMode(QtWidgets.QLineEdit.Password)
+                api_key_input.setFixedWidth(400)
+                api_key_prefix = MLabel(self.tr("API Key")).border()
+                set_label_width(api_key_prefix)
+                api_key_prefix.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+                api_key_input.set_prefix_widget(api_key_prefix)
+                self.credential_widgets[f"{normalized}_api_key"] = api_key_input
+
+                gemini_row = QtWidgets.QHBoxLayout()
+                gemini_row.addWidget(
+                    api_key_input, 0, QtCore.Qt.AlignmentFlag.AlignTop
+                )
+                gemini_row.addSpacing(16)
+                gemini_row.addWidget(
+                    self._build_gemini_model_selector(normalized),
+                    0,
+                    QtCore.Qt.AlignmentFlag.AlignVCenter,
+                )
+                gemini_row.addStretch(1)
+                service_layout.addLayout(gemini_row)
+
             else:
                 api_key_input = MLineEdit()
                 api_key_input.setEchoMode(QtWidgets.QLineEdit.Password)
@@ -171,3 +201,15 @@ class CredentialsPage(QtWidgets.QWidget):
 
         content_layout.addStretch(1)
         main_layout.addLayout(content_layout)
+
+    # ------------------------------------------------------------------
+    # Gemini model selector
+    # ------------------------------------------------------------------
+    def _build_gemini_model_selector(self, normalized: str) -> MComboBox:
+        """Build the bare model picker that sits beside the Gemini API key."""
+        self.gemini_model_combo = MComboBox().small()
+        self.gemini_model_combo.addItems(GEMINI_LABELS)
+        self.gemini_model_combo.setCurrentText(DEFAULT_GEMINI_MODEL)
+        set_combo_box_width(self.gemini_model_combo, GEMINI_LABELS)
+        self.credential_widgets[f"{normalized}_model"] = self.gemini_model_combo
+        return self.gemini_model_combo

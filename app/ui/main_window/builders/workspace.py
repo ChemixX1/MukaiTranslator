@@ -23,6 +23,7 @@ from app.ui.search_replace_panel import SearchReplacePanel
 from app.ui.text_effects_panel import TextEffectsPanel
 from app.ui.music_player import MusicPlayerWidget
 from app.ui.compact_color_picker import CompactColorPicker
+from app.ui.responsive_flow_layout import ResponsiveFlowLayout, WrappingToolbar
 from app.ui.main_window.constants import supported_source_languages, supported_target_languages
 
 
@@ -322,7 +323,7 @@ class WorkspaceMixin:
     def _create_main_content(self):
         content_widget = QtWidgets.QWidget()
 
-        header_layout = QtWidgets.QHBoxLayout()
+        header_layout = ResponsiveFlowLayout()
 
         self.undo_tool_group = MToolButtonGroup(orientation=QtCore.Qt.Horizontal, exclusive=True)
         undo_tools = [
@@ -482,13 +483,13 @@ class WorkspaceMixin:
 
         # Canva-like contextual formatting bar. It occupies space only while
         # one or more text boxes are selected, lowering just the manga canvas.
-        self.text_options_bar = QtWidgets.QFrame()
+        self.text_options_bar = WrappingToolbar()
         self.text_options_bar.setObjectName("textOptionsBar")
         self.text_options_bar.setMinimumHeight(42)
-        self.text_options_bar.setMaximumHeight(48)
+        self.text_options_bar.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
         self.text_options_bar.setVisible(True)
         self.text_options_bar.setEnabled(True)
-        self.text_options_layout = QtWidgets.QHBoxLayout(self.text_options_bar)
+        self.text_options_layout = ResponsiveFlowLayout(self.text_options_bar)
         self.text_options_layout.setContentsMargins(7, 5, 7, 5)
         self.text_options_layout.setSpacing(4)
         central_layout.addWidget(self.text_options_bar)
@@ -512,6 +513,7 @@ class WorkspaceMixin:
         self.s_combo.setToolTip(self.tr("Source Language"))
         s_combo_text_layout.addWidget(self.s_combo)
         self.s_text_edit = MTextEdit()
+        self.s_text_edit.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         self.s_text_edit.setFixedHeight(120)
         s_combo_text_layout.addWidget(self.s_text_edit)
         input_layout.addLayout(s_combo_text_layout)
@@ -522,6 +524,7 @@ class WorkspaceMixin:
         self.t_combo.setToolTip(self.tr("Target Language"))
         t_combo_text_layout.addWidget(self.t_combo)
         self.t_text_edit = MTextEdit()
+        self.t_text_edit.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         self.t_text_edit.setFixedHeight(120)
         t_combo_text_layout.addWidget(self.t_text_edit)
         input_layout.addLayout(t_combo_text_layout)
@@ -1216,7 +1219,11 @@ class WorkspaceMixin:
         self.right_panel_stack.addWidget(self.text_format_panel)
         self.right_panel_stack.addWidget(self.text_effects_panel)
         self.right_panel_stack.setCurrentWidget(default_right_widget)
-        normal_right_layout.addWidget(self.right_panel_stack, 1)
+        self.right_panel_scroll = QtWidgets.QScrollArea()
+        self.right_panel_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.right_panel_scroll.setWidgetResizable(True)
+        self.right_panel_scroll.setWidget(self.right_panel_stack)
+        normal_right_layout.addWidget(self.right_panel_scroll, 1)
         right_layout.addWidget(normal_right_widget, 1)
 
         self.block_font_color_button.clicked.connect(
@@ -1237,20 +1244,27 @@ class WorkspaceMixin:
         right_widget.setLayout(right_layout)
 
         splitter = QtWidgets.QSplitter()
+        self.workspace_splitter = splitter
         splitter.setObjectName("workspaceSplitter")
         splitter.addWidget(left_widget)
         splitter.addWidget(central_widget)
         splitter.addWidget(right_widget)
 
         right_widget.setMinimumWidth(280)
+        right_widget.setMaximumWidth(420)
+        left_widget.setMinimumWidth(118)
+        left_widget.setMaximumWidth(360)
+        central_widget.setMinimumWidth(240)
+        splitter.setChildrenCollapsible(False)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setStretchFactor(2, 0)
+        splitter.setSizes([150, 900, 310])
 
-        splitter.setStretchFactor(0, 40)
-        splitter.setStretchFactor(1, 80)
-        splitter.setStretchFactor(2, 10)
-
-        workflow_toolbar = QtWidgets.QWidget(content_widget)
+        workflow_toolbar = WrappingToolbar(content_widget)
         workflow_toolbar.setObjectName("workflowToolbar")
         workflow_toolbar.setLayout(header_layout)
+        workflow_toolbar.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Fixed)
         self.workflow_toolbar = workflow_toolbar
 
         content_layout = QtWidgets.QVBoxLayout()
