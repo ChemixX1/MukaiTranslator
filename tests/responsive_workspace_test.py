@@ -35,7 +35,7 @@ class ResponsiveWorkspaceTests(unittest.TestCase):
                             self.assertTrue(toolbar.rect().contains(item.geometry()))
                 self.assertLessEqual(window.right_widget.width(), 420)
                 toolbar = window.workflow_toolbar
-                right_edge = toolbar.width() - toolbar.layout().contentsMargins().right() - 1
+                right_edge = toolbar.contentsRect().right() - toolbar.layout().contentsMargins().right()
                 self.assertEqual(window.batch_report_button.geometry().right(), right_edge)
                 for button in (
                     window.new_project_button, window.tool_browser, window.insert_button,
